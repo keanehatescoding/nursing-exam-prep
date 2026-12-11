@@ -9,11 +9,20 @@ export const dynamic = "force-dynamic";
 const DEADLINE_MS = 5_000;
 
 // statement_timeout bounds server-side execution, but the client can still
-// wait forever for response packets. Bound each await independently.
-function withDeadline<T>(promise: Promise<T>): Promise<T> {
+// wait forever for response packets. Bound the whole probe by one deadline:
+// connect + SET + select each got a fresh DEADLINE_MS before, so a stalling
+// database could hold the handler (and the Docker HEALTHCHECK, whose timeout
+// is 5s) for ~15s before it answered 503.
+function withDeadline<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  if (timeoutMs <= 0) {
+    // Swallow the abandoned promise's eventual rejection so it cannot
+    // surface as an unhandled rejection after the probe has answered.
+    void promise.catch(() => undefined);
+    return Promise.reject(new Error("health probe timed out"));
+  }
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("health probe timed out")), DEADLINE_MS);
+    timer = setTimeout(() => reject(new Error("health probe timed out")), timeoutMs);
   });
   return Promise.race([promise, timeout]).finally(() => {
     if (timer) clearTimeout(timer);
@@ -21,14 +30,28 @@ function withDeadline<T>(promise: Promise<T>): Promise<T> {
 }
 
 export async function GET() {
+  const deadline = Date.now() + DEADLINE_MS;
+  const remaining = () => deadline - Date.now();
   let client: PoolClient | undefined;
   try {
-    client = await pool.connect();
-    // connectionTimeoutMillis covers connection setup; the statement timeout
-    // covers execution on this checked-out session. Neither leaks because the
-    // client is discarded in finally.
-    await withDeadline(client.query("SET statement_timeout = 5000"));
-    await withDeadline(client.query("select 1"));
+    // connectionTimeoutMillis covers connection setup at the pool level, but
+    // bound the acquire here too so it shares the probe's total budget.
+    const connectPromise = pool.connect();
+    try {
+      client = await withDeadline(connectPromise, remaining());
+    } catch (err) {
+      // The deadline fired first, but the pool may still hand us a client
+      // afterwards. Discard that late client instead of leaking a pool slot.
+      connectPromise.then(
+        (lateClient) => lateClient.release(true),
+        () => undefined,
+      );
+      throw err;
+    }
+    // The statement timeout covers execution on this checked-out session.
+    // It does not leak because the client is discarded in finally.
+    await withDeadline(client.query("SET statement_timeout = 5000"), remaining());
+    await withDeadline(client.query("select 1"), remaining());
     return Response.json({ ok: true });
   } catch (err) {
     // Log the cause but keep the response minimal: the platform only needs to
