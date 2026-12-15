@@ -15,6 +15,13 @@ function getPool(): Pool {
         // hold a pool slot forever; repeated health probes can then exhaust it.
         connectionTimeoutMillis: 5_000,
       });
+    // pg-pool re-emits an idle client's error on the pool (after removing
+    // that client). With no 'error' listener, EventEmitter throws and the
+    // long-lived server crashes on a transient disconnect (DB restart,
+    // idle session terminated server-side) instead of just losing a client.
+    globalForDb.pool.on("error", (err) => {
+      console.error("Unexpected error on idle database client", err);
+    });
   }
   return globalForDb.pool;
 }
