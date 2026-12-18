@@ -8,6 +8,13 @@
       "when": 1795565799663,
       "tag": "0000_flippant_black_knight",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797552202796,
+      "tag": "0001_hard_black_tom",
+      "breakpoints": true
     }
   ]
 }

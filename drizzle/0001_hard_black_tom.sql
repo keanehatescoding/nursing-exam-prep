@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "topics_subject_name_idx" ON "topics" USING btree ("subject_id","name");

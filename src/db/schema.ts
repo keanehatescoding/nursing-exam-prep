@@ -92,7 +92,10 @@ export const topics = pgTable(
     name: text("name").notNull(),
     syllabusCode: text("syllabus_code"),
   },
-  (t) => [index("topics_subject_idx").on(t.subjectId)],
+  (t) => [
+    index("topics_subject_idx").on(t.subjectId),
+    uniqueIndex("topics_subject_name_idx").on(t.subjectId, t.name),
+  ],
 );
 
 export const questions = pgTable(
