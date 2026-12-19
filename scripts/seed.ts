@@ -39,19 +39,18 @@ async function main() {
     );
     const resolvedSubjectId = subjectRows[0]!.id;
 
-    const { rows: existingTopicRows } = await client.query<{ id: string }>(
+    const topicId = randomUUID();
+    await client.query(
+      `INSERT INTO topics (id, subject_id, name, syllabus_code)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (subject_id, name) DO UPDATE SET syllabus_code = EXCLUDED.syllabus_code`,
+      [topicId, resolvedSubjectId, "Antenatal Care", "MCH-ANC"],
+    );
+    const { rows: topicRows } = await client.query<{ id: string }>(
       "SELECT id FROM topics WHERE subject_id = $1 AND name = $2",
       [resolvedSubjectId, "Antenatal Care"],
     );
-    let resolvedTopicId = existingTopicRows[0]?.id;
-    if (!resolvedTopicId) {
-      resolvedTopicId = randomUUID();
-      await client.query(
-        `INSERT INTO topics (id, subject_id, name, syllabus_code)
-         VALUES ($1, $2, $3, $4)`,
-        [resolvedTopicId, resolvedSubjectId, "Antenatal Care", "MCH-ANC"],
-      );
-    }
+    const resolvedTopicId = topicRows[0]!.id;
 
     const questions: Array<{
       id: string;

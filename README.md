@@ -45,6 +45,17 @@ recreate your local database, then run `npm run db:migrate` and
 `npm run db:seed`. The seed script is idempotent. For any shared database
 with real data, reconcile the migration ledger instead of resetting it.
 
+Migration `0001_hard_black_tom` enforces uniqueness for `(subject_id, name)` on
+`topics`. Before creating the index it reconciles existing duplicates by
+reassigning `questions.topic_id` to one canonical topic per
+`(subject_id, name)` group (preferring a row with `syllabus_code`, then the
+smallest `id`) and deleting the redundant topic rows. The reassignment happens
+before deletion because `questions.topic_id` uses `ON DELETE RESTRICT`. On a
+fresh or already-clean database this is a no-op. For any shared database with
+real data, take a backup before migrating and verify the reconciled topic rows
+afterward (especially if duplicate topics carried different `syllabus_code`
+values or other manual metadata).
+
 What is here:
 - `src/db/schema.ts` — Drizzle Postgres schema specific to this domain
 - `src/db/index.ts` — pooled `pg` + Drizzle client
