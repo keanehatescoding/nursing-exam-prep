@@ -35,7 +35,13 @@ npm run db:generate   # drizzle-kit: emit SQL migrations from the schema
 npm run db:migrate    # apply them (uses scripts/migrate.ts, applying migrations from ./drizzle)
 npm run db:seed      # idempotent seed for a starter council/subject/topic and sample questions
 npm run dev           # Next.js dev server on :3000
+npm test              # unit tests; set TEST_DATABASE_URL to also run migration/constraint tests
 ```
+
+`TEST_DATABASE_URL` must point at a Postgres role that can `CREATE DATABASE`
+(e.g. the docker compose `app` user): the constraint tests apply the migrations
+to a throwaway database and drop it afterwards. CI runs them against a
+Postgres service container.
 
 If you applied an earlier local baseline migration before the checked-in
 `drizzle/` journal existed, Drizzle may treat `0000_flippant_black_knight` as
