@@ -14,10 +14,10 @@ const DEADLINE_MS = 5_000;
 // database could hold the handler (and the Docker HEALTHCHECK, whose timeout
 // is 5s) for ~15s before it answered 503.
 function withDeadline<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  // Swallow a late rejection from an abandoned promise so it cannot surface
+  // as an unhandled rejection after the deadline has already answered.
+  void promise.catch(() => undefined);
   if (timeoutMs <= 0) {
-    // Swallow the abandoned promise's eventual rejection so it cannot
-    // surface as an unhandled rejection after the probe has answered.
-    void promise.catch(() => undefined);
     return Promise.reject(new Error("health probe timed out"));
   }
   let timer: ReturnType<typeof setTimeout> | undefined;

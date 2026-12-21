@@ -109,4 +109,30 @@ describe("GET /api/health", () => {
     expect(release).toHaveBeenCalledTimes(1);
     expect(release).toHaveBeenCalledWith(true);
   });
+
+  it("swallows a late rejection from a query that loses the deadline race", async () => {
+    vi.useFakeTimers();
+    let rejectQuery!: (err: Error) => void;
+    const query = vi.fn(
+      () =>
+        new Promise((_, reject) => {
+          rejectQuery = reject as (err: Error) => void;
+        }),
+    );
+    const { client, release } = makeClient(query as PoolClient["query"]);
+    mockConnect.mockResolvedValue(client);
+
+    const probe = GET();
+    await vi.advanceTimersByTimeAsync(5_000);
+    const res = await probe;
+
+    expect(res.status).toBe(503);
+    await expect(res.json()).resolves.toEqual({ ok: false });
+    expect(release).toHaveBeenCalledWith(true);
+
+    // The abandoned query rejects after the probe already answered; this must
+    // not surface as an unhandled rejection.
+    rejectQuery(new Error("connection reset"));
+    await vi.advanceTimersByTimeAsync(0);
+  });
 });
