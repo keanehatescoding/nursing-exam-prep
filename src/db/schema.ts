@@ -1,6 +1,7 @@
 import { relations, sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   integer,
   pgEnum,
@@ -79,7 +80,11 @@ export const subjects = pgTable(
     weightBps: integer("weight_bps").notNull().default(0),
     sortOrder: integer("sort_order").notNull().default(0),
   },
-  (t) => [uniqueIndex("subjects_council_name_idx").on(t.councilId, t.name)],
+  (t) => [
+    uniqueIndex("subjects_council_name_idx").on(t.councilId, t.name),
+    // Basis points of the exam blueprint: 0–100%.
+    check("subjects_weight_bps_range", sql`${t.weightBps} BETWEEN 0 AND 10000`),
+  ],
 );
 
 export const topics = pgTable(
@@ -150,7 +155,19 @@ export const attempts = pgTable(
     // Time limit at start, in seconds. Null for untimed practice.
     timeLimitSeconds: integer("time_limit_seconds"),
   },
-  (t) => [index("attempts_user_submitted_idx").on(t.userId, t.submittedAt)],
+  (t) => [
+    index("attempts_user_submitted_idx").on(t.userId, t.submittedAt),
+    // Score = correctCount / totalQuestions: an empty attempt has no score, and
+    // a count outside 0..total would report an impossible percentage.
+    check("attempts_total_questions_positive", sql`${t.totalQuestions} > 0`),
+    check("attempts_correct_count_range", sql`${t.correctCount} BETWEEN 0 AND ${t.totalQuestions}`),
+    check("attempts_time_limit_positive", sql`${t.timeLimitSeconds} > 0`),
+    // A timed mock cannot be timed without a limit.
+    check(
+      "attempts_timed_mock_has_limit",
+      sql`${t.mode} <> 'timed_mock' OR ${t.timeLimitSeconds} IS NOT NULL`,
+    ),
+  ],
 );
 
 export const attemptAnswers = pgTable(
@@ -171,6 +188,7 @@ export const attemptAnswers = pgTable(
   (t) => [
     index("attempt_answers_attempt_idx").on(t.attemptId),
     uniqueIndex("attempt_answers_attempt_question_idx").on(t.attemptId, t.questionId),
+    check("attempt_answers_seconds_spent_nonnegative", sql`${t.secondsSpent} >= 0`),
   ],
 );
 
@@ -188,7 +206,10 @@ export const subscriptions = pgTable(
     paystackCustomer: text("paystack_customer"),
     ...timestamps,
   },
-  (t) => [index("subscriptions_user_idx").on(t.userId, t.status)],
+  (t) => [
+    index("subscriptions_user_idx").on(t.userId, t.status),
+    check("subscriptions_price_kes_nonnegative", sql`${t.priceKes} >= 0`),
+  ],
 );
 
 export const questionRelations = relations(questions, ({ one, many }) => ({

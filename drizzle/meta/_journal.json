@@ -15,6 +15,13 @@
       "when": 1797552202796,
       "tag": "0001_hard_black_tom",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797856215953,
+      "tag": "0002_marvelous_lord_tyger",
+      "breakpoints": true
     }
   ]
 }
