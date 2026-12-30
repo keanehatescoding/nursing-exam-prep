@@ -121,7 +121,12 @@ export const questions = pgTable(
     difficulty: integer("difficulty").notNull().default(3),
     ...timestamps,
   },
-  (t) => [index("questions_topic_published_idx").on(t.topicId, t.published)],
+  (t) => [
+    index("questions_topic_published_idx").on(t.topicId, t.published),
+    // Idempotent seed and manual imports key on (topic, stem). md5(stem) keeps the
+    // index tuple small regardless of stem length.
+    uniqueIndex("questions_topic_stem_uidx").on(t.topicId, sql`md5(${t.stem})`),
+  ],
 );
 
 export const choices = pgTable(

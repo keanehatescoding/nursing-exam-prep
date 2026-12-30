@@ -88,25 +88,30 @@ async function main() {
     ];
 
     for (const q of questions) {
-      const { rows: existing } = await client.query<{ id: string; kind: string }>(
-        "SELECT id, kind FROM questions WHERE topic_id = $1 AND stem = $2",
-        [resolvedTopicId, q.stem],
+      const { rows: inserted } = await client.query<{ id: string; kind: string }>(
+        `INSERT INTO questions (id, topic_id, kind, stem, explanation, reference, published, difficulty)
+         VALUES ($1, $2, 'single', $3, $4, $5, true, 2)
+         ON CONFLICT (topic_id, md5(stem)) DO NOTHING
+         RETURNING id, kind`,
+        [q.id, resolvedTopicId, q.stem, q.explanation, q.reference],
       );
-      let questionId = existing[0]?.id;
-      if (existing[0] && existing[0].kind !== "single") {
-        throw new Error(`Question "${q.stem}" already exists with kind ${existing[0].kind}; expected single`);
-      }
+
+      let questionId = inserted[0]?.id;
       if (!questionId) {
-        questionId = q.id;
-        await client.query(
-          `INSERT INTO questions (id, topic_id, kind, stem, explanation, reference, published, difficulty)
-           VALUES ($1, $2, 'single', $3, $4, $5, true, 2)`,
-          [questionId, resolvedTopicId, q.stem, q.explanation, q.reference],
+        const { rows: existing } = await client.query<{ id: string; kind: string }>(
+          "SELECT id, kind FROM questions WHERE topic_id = $1 AND md5(stem) = md5($2)",
+          [resolvedTopicId, q.stem],
         );
-      } else {
+        const existingQ = existing[0]!;
+        if (existingQ.kind !== "single") {
+          throw new Error(
+            `Question "${q.stem}" already exists with kind ${existingQ.kind}; expected single`,
+          );
+        }
+        questionId = existingQ.id;
         await client.query(
           `UPDATE questions
-           SET explanation = $2, reference = $3, difficulty = 2
+           SET explanation = $2, reference = $3, difficulty = 2, published = true
            WHERE id = $1`,
           [questionId, q.explanation, q.reference],
         );
@@ -121,6 +126,12 @@ async function main() {
           [randomUUID(), questionId, c.label, c.body, c.correct, i],
         );
       }
+
+      const labels = q.choices.map((c) => c.label);
+      await client.query(
+        `DELETE FROM choices WHERE question_id = $1 AND NOT (label = ANY($2::text[]))`,
+        [questionId, labels],
+      );
     }
 
     await client.query("COMMIT");

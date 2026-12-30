@@ -36,6 +36,16 @@ describe.skipIf(!adminUrl)("database CHECK constraints", () => {
     expect((err as DatabaseError).constraint).toBe(constraint);
   }
 
+  async function expectUniqueViolation(promise: Promise<unknown>, constraint: string) {
+    const err = await promise.then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(DatabaseError);
+    expect((err as DatabaseError).code).toBe("23505");
+    expect((err as DatabaseError).constraint).toBe(constraint);
+  }
+
   function insertAttempt(fields: {
     mode?: string;
     totalQuestions: number;
@@ -190,6 +200,20 @@ describe.skipIf(!adminUrl)("database CHECK constraints", () => {
     await expectCheckViolation(
       pool.query(`UPDATE subjects SET weight_bps = -1 WHERE id = $1`, [subjectId]),
       "subjects_weight_bps_range",
+    );
+  });
+
+  it("rejects duplicate question stems within the same topic", async () => {
+    await pool.query(
+      `INSERT INTO questions (topic_id, stem, explanation) VALUES ($1, $2, 'E')`,
+      [topicId, "Duplicate stem"],
+    );
+    await expectUniqueViolation(
+      pool.query(
+        `INSERT INTO questions (topic_id, stem, explanation) VALUES ($1, $2, 'E2')`,
+        [topicId, "Duplicate stem"],
+      ),
+      "questions_topic_stem_uidx",
     );
   });
 });
