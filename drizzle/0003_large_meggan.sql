@@ -3,12 +3,15 @@
 -- reviewed, then smallest id. Reassign attempt_answers first because
 -- questions.id is referenced with ON DELETE RESTRICT.
 --> statement-breakpoint
--- Abort if a selected choice belongs to a duplicate question but cannot be
--- mapped to an equivalent canonical choice by label. This preserves historical
--- selections for explicit reconciliation instead of deleting referenced data.
+-- Abort if any duplicate question referenced by attempt_answers has an
+-- incompatible kind or a selected choice that cannot be mapped to an
+-- equivalent canonical choice (same label, body, and correctness). This
+-- preserves historical selections for explicit reconciliation instead of
+-- corrupting or deleting referenced data.
 DO $$
 DECLARE
-  unreconcilable_count integer;
+  incompatible_kind_count integer;
+  unreconcilable_choice_count integer;
 BEGIN
   WITH ranked AS (
     SELECT
@@ -22,24 +25,41 @@ BEGIN
   dupes AS (
     SELECT id, canonical_id FROM ranked WHERE id <> canonical_id
   )
-  SELECT COUNT(*)
-  INTO unreconcilable_count
+  SELECT
+    COUNT(DISTINCT aa.id) FILTER (WHERE dq.kind IS DISTINCT FROM cq.kind),
+    COUNT(*) FILTER (
+      WHERE dc.id IS NOT NULL
+        AND (
+          cc.id IS NULL
+          OR cc.body IS DISTINCT FROM dc.body
+          OR cc.correct IS DISTINCT FROM dc.correct
+        )
+    )
+  INTO incompatible_kind_count, unreconcilable_choice_count
   FROM attempt_answers aa
   JOIN dupes d ON d.id = aa.question_id
-  JOIN LATERAL unnest(aa.chosen_choice_ids) AS chosen(choice_id) ON TRUE
-  JOIN choices dc ON dc.id = chosen.choice_id AND dc.question_id = aa.question_id
-  LEFT JOIN choices cc ON cc.question_id = d.canonical_id AND cc.label = dc.label
-  WHERE cc.id IS NULL;
+  JOIN questions dq ON dq.id = d.id
+  JOIN questions cq ON cq.id = d.canonical_id
+  LEFT JOIN LATERAL unnest(aa.chosen_choice_ids) AS chosen(choice_id) ON TRUE
+  LEFT JOIN choices dc ON dc.id = chosen.choice_id AND dc.question_id = aa.question_id
+  LEFT JOIN choices cc ON cc.question_id = d.canonical_id AND cc.label = dc.label;
 
-  IF unreconcilable_count > 0 THEN
+  IF incompatible_kind_count > 0 THEN
     RAISE EXCEPTION
-      'Migration 0003: cannot reconcile % selected choice(s) from duplicate questions to canonical choices; manual reconciliation required',
-      unreconcilable_count;
+      'Migration 0003: cannot reconcile % attempt answer(s) because duplicate and canonical questions have incompatible kinds; manual reconciliation required',
+      incompatible_kind_count;
+  END IF;
+
+  IF unreconcilable_choice_count > 0 THEN
+    RAISE EXCEPTION
+      'Migration 0003: cannot reconcile % selected choice(s) from duplicate questions to equivalent canonical choices; manual reconciliation required',
+      unreconcilable_choice_count;
   END IF;
 END $$;
 --> statement-breakpoint
 -- Map selected choice IDs from duplicate questions to equivalent canonical
--- choices (matched by label) before answers are repointed or duplicates deleted.
+-- choices (matched by label, body, and correctness) before answers are
+-- repointed or duplicates deleted.
 WITH ranked AS (
   SELECT
     id,
@@ -66,11 +86,17 @@ SET chosen_choice_ids = (
     LEFT JOIN choices dc
       ON dc.id = chosen.choice_id AND dc.question_id = aa.question_id
     LEFT JOIN choices cc
-      ON cc.question_id = d.canonical_id AND cc.label = dc.label
+      ON cc.question_id = d.canonical_id
+     AND cc.label = dc.label
+     AND cc.body = dc.body
+     AND cc.correct = dc.correct
   ) AS mapped
 )
 FROM dupes AS d
+JOIN questions dq ON dq.id = d.id
+JOIN questions cq ON cq.id = d.canonical_id
 WHERE aa.question_id = d.id
+  AND dq.kind = cq.kind
   AND EXISTS (
     SELECT 1
     FROM unnest(aa.chosen_choice_ids) AS chosen(choice_id)
