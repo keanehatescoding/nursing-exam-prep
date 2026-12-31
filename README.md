@@ -62,6 +62,15 @@ real data, take a backup before migrating and verify the reconciled topic rows
 afterward (especially if duplicate topics carried different `syllabus_code`
 values or other manual metadata).
 
+Migration `0003_large_meggan` enforces uniqueness for `(topic_id, md5(stem))` on
+`questions` so the seed's question upsert is idempotent at the database level.
+Before creating the index it reconciles existing duplicates by keeping one
+canonical question per `(topic_id, stem)` (preferring a published, reviewed row,
+then the smallest `id`), reassigning or removing conflicting `attempt_answers`,
+and deleting the redundant question rows. On a fresh or already-clean database
+this is a no-op. For any shared database with real data, take a backup before
+migrating and verify the reconciled questions afterward.
+
 What is here:
 - `src/db/schema.ts` — Drizzle Postgres schema specific to this domain
 - `src/db/index.ts` — pooled `pg` + Drizzle client
